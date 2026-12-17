@@ -1,0 +1,137 @@
+import type { CaptionLook, FilterId, Settings, StyleId } from './types'
+
+export interface StylePreset {
+  id: StyleId
+  label: string
+  description: string
+  /** długości ujęć bez mowy, w uderzeniach muzyki */
+  cutBeats: [number, number]
+  bpm: number
+  defaultDuration: number
+  filter: FilterId
+  captionLook: CaptionLook
+  /** prędkość ujęć bez mowy */
+  brollSpeed: number
+  zoom: 'punch' | 'slow' | 'none'
+  flashes: boolean
+  sfx: boolean
+  musicMood: 'energia' | 'spokoj' | 'pop' | 'film'
+}
+
+export const STYLES: Record<StyleId, StylePreset> = {
+  dynamiczna: {
+    id: 'dynamiczna',
+    label: 'Dynamiczna',
+    description: 'Szybkie cięcia do rytmu, zbliżenia, błyski i energiczna muzyka.',
+    cutBeats: [4, 8],
+    bpm: 124,
+    defaultDuration: 25,
+    filter: 'zywe',
+    captionLook: 'karaoke',
+    brollSpeed: 1,
+    zoom: 'punch',
+    flashes: true,
+    sfx: true,
+    musicMood: 'energia',
+  },
+  spokojna: {
+    id: 'spokojna',
+    label: 'Spokojna',
+    description: 'Dłuższe ujęcia, łagodne najazdy kamery, ciepłe kolory, delikatna muzyka.',
+    cutBeats: [8, 12],
+    bpm: 82,
+    defaultDuration: 35,
+    filter: 'cieple',
+    captionLook: 'klasyczne',
+    brollSpeed: 1,
+    zoom: 'slow',
+    flashes: false,
+    sfx: false,
+    musicMood: 'spokoj',
+  },
+  opowiesc: {
+    id: 'opowiesc',
+    label: 'Opowieść / vlog',
+    description: 'Mówisz do kamery: najlepsze zdania, bez ciszy i przejęzyczeń, wyraźne napisy.',
+    cutBeats: [4, 8],
+    bpm: 100,
+    defaultDuration: 45,
+    filter: 'brak',
+    captionLook: 'karaoke',
+    brollSpeed: 1,
+    zoom: 'punch',
+    flashes: false,
+    sfx: true,
+    musicMood: 'pop',
+  },
+  kinowa: {
+    id: 'kinowa',
+    label: 'Kinowa',
+    description: 'Filmowe kolory, zwolnione ujęcia, klimatyczna muzyka.',
+    cutBeats: [6, 10],
+    bpm: 90,
+    defaultDuration: 30,
+    filter: 'kinowe',
+    captionLook: 'klasyczne',
+    brollSpeed: 0.8,
+    zoom: 'slow',
+    flashes: false,
+    sfx: true,
+    musicMood: 'film',
+  },
+}
+
+export const FILTERS: Record<FilterId, { label: string; css: string }> = {
+  brak: { label: 'Naturalny', css: 'none' },
+  zywe: { label: 'Żywe kolory', css: 'saturate(1.3) contrast(1.08)' },
+  cieple: { label: 'Ciepły', css: 'sepia(0.18) saturate(1.1) brightness(1.03)' },
+  kinowe: { label: 'Kinowy', css: 'contrast(1.18) saturate(0.82) sepia(0.12) brightness(0.97)' },
+  czb: { label: 'Czarno-biały', css: 'grayscale(1) contrast(1.15)' },
+}
+
+export const CAPTION_COLORS = [
+  { label: 'Biały', value: '#ffffff' },
+  { label: 'Żółty', value: '#ffe14d' },
+  { label: 'Zielony', value: '#7dff6b' },
+  { label: 'Różowy', value: '#ff6bd5' },
+]
+
+export function defaultSettings(style: StyleId, language: Settings['language']): Settings {
+  const p = STYLES[style]
+  return {
+    style,
+    language,
+    targetDuration: p.defaultDuration,
+    captionsOn: true,
+    captionLook: p.captionLook,
+    captionColor: '#ffffff',
+    captionScale: 1,
+    uppercase: p.captionLook === 'karaoke',
+    musicOn: true,
+    musicVolume: 0.8,
+    musicSeed: 1,
+    sourceVolume: 1,
+    effects: 1,
+    filter: p.filter,
+    titleText: '',
+    seed: 1,
+    hookFirst: style !== 'spokojna',
+  }
+}
+
+/** Strefy bezpieczne w pikselach 1080x1920 (szacunki: Instagram Reels i TikTok) */
+export const SAFE_ZONES = {
+  instagram: { top: 210, bottom: 310, left: 40, right: 84 },
+  tiktok: { top: 108, bottom: 320, left: 60, right: 120 },
+}
+
+export function combinedSafeZone() {
+  const a = SAFE_ZONES.instagram
+  const b = SAFE_ZONES.tiktok
+  return {
+    top: Math.max(a.top, b.top),
+    bottom: Math.max(a.bottom, b.bottom),
+    left: Math.max(a.left, b.left),
+    right: Math.max(a.right, b.right),
+  }
+}
