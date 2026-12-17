@@ -78,6 +78,18 @@ function hookScore(text: string, lang: Lang) {
   return Math.min(1, s / 2.5)
 }
 
+const normText = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim()
+
+function mustInclude(text: string, phrases?: string[]) {
+  if (!phrases?.length) return false
+  const t = normText(text)
+  if (t.length < 4) return false
+  return phrases.some((p) => {
+    const n = normText(p)
+    return n.length > 3 && (t.includes(n) || n.includes(t))
+  })
+}
+
 /* ---------- jednostki montażowe ---------- */
 
 interface Unit {
@@ -158,7 +170,8 @@ function buildUnits(src: Source, settings: Settings, norm: Norm, range?: { start
       0.35 * hookScore(s.text, settings.language) +
       0.15 * wps +
       0.1 * peak(start, end) +
-      0.12 * r()
+      0.12 * r() +
+      (mustInclude(s.text, settings.mustInclude) ? 2 : 0)
     units.push({ sourceId: src.id, start, end, speech: true, text: s.text, score })
     speechRanges.push([start, end])
   }

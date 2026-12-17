@@ -91,3 +91,6 @@ aside { display: grid; gap: 14px; }
 .segbtns input { width: 90px; accent-color: var(--accent); }
 .caps li { display: grid; grid-template-columns: 48px 1fr; gap: 8px; align-items: center; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.keyrow { display: flex; gap: 8px; flex-wrap: wrap; }
+.keyrow input { flex: 1 1 240px; background: #0c0c10; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.setup section p { margin: 0 0 10px; }

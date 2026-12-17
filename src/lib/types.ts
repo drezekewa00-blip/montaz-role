@@ -92,6 +92,8 @@ export interface Settings {
   titleText: string
   seed: number
   hookFirst: boolean
+  /** fragmenty zdań, które muszą trafić do rolki (z asystenta AI) */
+  mustInclude?: string[]
 }
 
 export interface Edit {

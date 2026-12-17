@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { fmt, Preview } from './components/Preview'
 import { ManualTools } from './components/ManualTools'
+import { getApiKey, interpretWithAi, setApiKey } from './lib/ai'
 import { decodeMusicFile } from './lib/audio'
 import { applyEffects, buildEdit, buildViralClips, decorate } from './lib/autoedit'
 import { applyCommand } from './lib/commands'
@@ -60,6 +61,8 @@ export default function App() {
   const [exporting, setExporting] = useState<{ p: number; text: string } | null>(null)
   const [downloads, setDownloads] = useState<{ name: string; url: string }[]>([])
   const [showManual, setShowManual] = useState(false)
+  const [apiKey, setKeyState] = useState(getApiKey)
+  const [keyInput, setKeyInput] = useState('')
   const transcribedLang = useRef(new Map<string, Lang>())
   const abortRef = useRef<AbortController | null>(null)
 
@@ -148,14 +151,53 @@ export default function App() {
     return out
   }
 
+  /** Zamienia opis słowami na ustawienia: przez asystenta AI (z kluczem) albo prostym trybem darmowym. */
+  async function interpret(text: string, edit: Edit | null, settings: Settings, list: Source[]) {
+    if (apiKey) {
+      try {
+        const r = await interpretWithAi(apiKey, text, edit, settings, list)
+        return { settings: r.settings, rebuild: r.rebuild, ok: true, note: r.summary || 'Gotowe.' }
+      } catch (e) {
+        console.error(e)
+        const r = applyCommand(text, settings)
+        return {
+          settings: r.settings,
+          rebuild: r.rebuild,
+          ok: r.understood.length > 0,
+          note: `Asystent AI nie odpowiedział (${(e as Error).message}). Użyłem prostego trybu: ${r.understood.join(', ') || 'nic nie zrozumiałem'}.`,
+        }
+      }
+    }
+    const r = applyCommand(text, settings)
+    return {
+      settings: r.settings,
+      rebuild: r.rebuild,
+      ok: r.understood.length > 0,
+      note: r.understood.length
+        ? `Zmieniam: ${r.understood.join(', ')}.`
+        : 'Nie zrozumiałem tej poprawki. Spróbuj np. „krótsza”, „większe napisy”, „inna muzyka”, „tytuł "Mój dzień"”, albo dodaj klucz asystenta AI.',
+    }
+  }
+
+  async function interpretSimple(text: string, settings: Settings) {
+    const r = applyCommand(text, settings)
+    return { settings: r.settings, rebuild: r.rebuild, ok: r.understood.length > 0, note: `Zmieniam: ${r.understood.join(', ')}.` }
+  }
+
   async function startAuto() {
     if (!language || !sources.length) return
     setError('')
     setPhase('working')
     try {
       let settings: Settings = { ...defaultSettings(style, language), targetDuration: duration }
-      if (idea.trim()) settings = applyCommand(idea, settings).settings
+      // proste słowa kluczowe od razu (mogą zmienić język), asystent AI po transkrypcji
+      if (idea.trim() && !apiKey) settings = applyCommand(idea, settings).settings
       const analyzed = await analyze(sources, settings.language)
+      if (idea.trim() && apiKey) {
+        const r = await interpret(idea, null, settings, analyzed)
+        settings = { ...r.settings, language: settings.language }
+        setFixNote(r.note)
+      }
       const main = buildEdit(analyzed, settings)
       const clips = viralCount > 0 ? buildViralClips(analyzed, { ...settings, hookFirst: false }, viralCount) : []
       setSteps((s) => s.map((x) => ({ ...x, done: true, progress: 1 })))
@@ -169,17 +211,16 @@ export default function App() {
     }
   }
 
-  async function applyFix(text: string) {
+  async function applyFix(text: string, simple = false) {
     const edit = edits[active]
     if (!edit || !text.trim()) return
-    const res = applyCommand(text, edit.settings)
-    if (!res.understood.length) {
-      setFixNote('Nie zrozumiałem tej poprawki. Spróbuj np. „krótsza”, „większe napisy”, „inna muzyka”, „tytuł \"Mój dzień\"”.')
-      return
-    }
-    setFixNote(`Zmieniam: ${res.understood.join(', ')}.`)
-    setBusy('Poprawiam montaż…')
+    setBusy(apiKey ? 'Asystent myśli…' : 'Poprawiam montaż…')
     try {
+      const res = simple
+        ? await interpretSimple(text, edit.settings)
+        : await interpret(text, edit, edit.settings, sources)
+      setFixNote(res.note)
+      if (!res.ok) return
       let list = sources
       if (res.settings.language !== edit.settings.language) {
         setPhase('working')
@@ -357,6 +398,48 @@ export default function App() {
             </div>
           </section>
 
+          <section>
+            <h2>4. Asystent AI (opcjonalnie)</h2>
+            {apiKey ? (
+              <p>
+                Asystent jest <strong>włączony</strong>: możesz opisywać swoimi słowami, jaki efekt chcesz uzyskać.{' '}
+                <button className="link" onClick={() => (setApiKey(''), setKeyState(''))}>
+                  Usuń klucz
+                </button>
+              </p>
+            ) : (
+              <>
+                <p className="muted">
+                  Bez klucza aplikacja rozumie proste polecenia (np. „krótsza”, „żółte napisy”). Z kluczem API Anthropic rozumie dowolne
+                  opisy, np. „zrób z tego zabawny filmik z mocnym początkiem o kawie”. Każde polecenie kosztuje kilka groszy z Twojego konta
+                  Anthropic.
+                </p>
+                <form
+                  className="keyrow"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    if (!keyInput.trim()) return
+                    setApiKey(keyInput)
+                    setKeyState(keyInput.trim())
+                    setKeyInput('')
+                  }}
+                >
+                  <input
+                    type="password"
+                    id="anthropic-key"
+                    autoComplete="off"
+                    placeholder="sk-ant-…"
+                    value={keyInput}
+                    onChange={(e) => setKeyInput(e.target.value)}
+                    aria-label="Klucz API Anthropic"
+                  />
+                  <button type="submit">Zapisz klucz</button>
+                </form>
+                <p className="muted">Klucz zapisuje się tylko w tej przeglądarce na tym komputerze. Nie trafia do kodu ani na GitHub.</p>
+              </>
+            )}
+          </section>
+
           <button className="primary" disabled={!language || !sources.length} onClick={startAuto}>
             Zmontuj za mnie
           </button>
@@ -425,6 +508,7 @@ export default function App() {
 
               <div className="card">
                 <h3>Co poprawić?</h3>
+                <p className="muted">{apiKey ? 'Opisz swoimi słowami, jaki efekt chcesz uzyskać.' : 'Krótkie polecenia albo przyciski poniżej.'}</p>
                 <form
                   onSubmit={(e) => {
                     e.preventDefault()
@@ -443,7 +527,7 @@ export default function App() {
                 </form>
                 <div className="choices small">
                   {QUICK_FIXES.map((q) => (
-                    <button key={q} className="chip" disabled={!!busy} onClick={() => applyFix(q)}>
+                    <button key={q} className="chip" disabled={!!busy} onClick={() => applyFix(q, true)}>
                       {q}
                     </button>
                   ))}
