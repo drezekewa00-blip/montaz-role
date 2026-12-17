@@ -116,7 +116,9 @@ export default function App() {
       }
       if (src.hasAudio && transcribedLang.current.get(src.id) !== lang) {
         audio ??= await decodeMono16k(src)
-        const words = await transcribe(audio, lang, model, (p) => {
+        let words: Awaited<ReturnType<typeof transcribe>> = []
+        try {
+          words = await transcribe(audio, lang, model, (p) => {
           if (p.phase === 'download' && p.total)
             setStep(a + 1, {
               label: `Pobieram model rozpoznawania mowy (tylko za pierwszym razem): ${Math.round(p.loaded! / 1e6)} z ${Math.round(p.total / 1e6)} MB`,
@@ -124,7 +126,17 @@ export default function App() {
             })
           if (p.phase === 'recognize')
             setStep(a + 1, { label: `„${src.name}”: rozpoznaję mowę (${lang.toUpperCase()})…`, progress: 0.4 })
-        })
+          })
+        } catch (e) {
+          console.error(e)
+          setError(
+            `Nie udało się zrobić napisów dla „${src.name}” (${(e as Error).message}). ` +
+              'Montaż powstanie bez napisów. Sprawdź połączenie z internetem przy pierwszym użyciu (pobieranie modelu).',
+          )
+          out.push(src)
+          setStep(a + 1, { done: true, progress: 1, label: `„${src.name}”: bez napisów` })
+          continue
+        }
         const speech = words.reduce((x, w) => x + (w.end - w.start), 0)
         src = { ...src, analysis: { ...src.analysis!, words, speechRatio: Math.min(1, speech / src.duration) } }
         transcribedLang.current.set(src.id, lang)

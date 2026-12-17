@@ -26,6 +26,7 @@ export async function exportEdit(
   const videoCodec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width: OUT_W, height: OUT_H })
   if (!videoCodec) throw new Error('Ta przeglądarka nie umie zakodować wideo. Użyj aktualnego Chrome albo Edge.')
   const audioCodec = await getFirstEncodableAudioCodec(['aac', 'opus'])
+  if (audioCodec !== 'aac') console.warn('Brak kodera AAC w tej przeglądarce, dźwięk będzie w Opus.')
 
   onProgress(0, 'Miksuję dźwięk…')
   const audio = await renderMix(edit, sources, mix)

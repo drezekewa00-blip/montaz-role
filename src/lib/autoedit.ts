@@ -400,7 +400,7 @@ export function findViralMoments(sources: Source[], settings: Settings, count = 
         cands.push({ sourceId: src.id, start: speech[i].start, end: speech[j].end, score, text: part[0].text })
       }
     } else if (src.analysis) {
-      const len = Math.min(15, src.duration)
+      const len = Math.min(20, src.duration)
       for (let t = 0; t + len <= src.duration; t += 2) {
         const m = meanRange(src.analysis.motion, 0.5, t, t + len)
         const l = clamp((meanRange(src.analysis.rms, 0.1, t, t + len) - norm.lo) / (norm.hi - norm.lo), 0, 1)

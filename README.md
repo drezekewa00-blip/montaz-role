@@ -1,32 +1,46 @@
-# React + TypeScript + Vite
+# Montaż rolek 9:16
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Aplikacja w przeglądarce, która sama montuje rolki na Instagram i TikTok (1080×1920, 9:16) z nagrań z kamery i telefonu.
+Wszystko dzieje się na Twoim komputerze: filmy nigdzie nie są wysyłane.
 
-Currently, two official plugins are available:
+## Jak to działa
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Wrzucasz nagrania (MP4, MOV).
+2. Wybierasz język napisów: polski, niemiecki albo angielski.
+3. Wybierasz styl (dynamiczna, spokojna, opowieść/vlog, kinowa), długość i dopisujesz życzenia, np. `żółte napisy, tytuł "Mój weekend"`.
+4. Aplikacja sama:
+   - rozpoznaje mowę (Whisper, lokalnie w przeglądarce) i robi napisy,
+   - wybiera najlepsze fragmenty (głośność, ruch w obrazie, mocne zdania), usuwa ciszę,
+   - kadruje poziome nagrania do pionu tam, gdzie dzieje się akcja,
+   - dodaje zbliżenia, błyski, filtr kolorów, muzykę (generowaną, bez praw autorskich, albo Twoją) i efekty dźwiękowe,
+   - przycisza muzykę pod mową,
+   - proponuje dodatkowe krótkie rolki z momentów viralowych.
+5. Oglądasz podgląd ze strefami bezpiecznymi Instagrama i TikToka, klikasz **Akceptuję** albo wpisujesz poprawkę (np. „krótsza”, „większe napisy”, „inna muzyka”).
+6. Pobierasz MP4 1080×1920, 30 kl./s.
 
-## React Compiler
+## Wymagania
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- Windows z aktualnym **Chrome** albo **Edge**.
+- Filmy HEVC/H.265 z iPhone'a: zainstaluj „Rozszerzenia wideo HEVC” ze Sklepu Microsoft albo nagrywaj w trybie „Najbardziej zgodne”.
+- Przy pierwszych napisach aplikacja pobiera model rozpoznawania mowy (ok. 250 MB, potem jest w pamięci przeglądarki).
 
-## Expanding the Oxlint configuration
+## Dla programisty
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev     # http://localhost:5173
+npm run build   # gotowa strona w dist/
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Technologia: React + TypeScript + Vite, [Mediabunny](https://mediabunny.dev) (odczyt i zapis MP4 przez WebCodecs),
+[Transformers.js](https://huggingface.co/docs/transformers.js) (Whisper), Web Audio API (miks, muzyka, efekty).
+
+| Plik | Co robi |
+| --- | --- |
+| `src/lib/media.ts` | wczytywanie nagrań, analiza dźwięku i ruchu |
+| `src/lib/transcribe*.ts` | napisy (Whisper w osobnym wątku) |
+| `src/lib/autoedit.ts` | automatyczny montaż i momenty viralowe |
+| `src/lib/commands.ts` | rozumienie poprawek wpisanych słowami |
+| `src/lib/audio.ts` | muzyka, efekty dźwiękowe, miks z wyciszaniem pod mową |
+| `src/lib/render.ts` | rysowanie klatki: kadr, efekty, napisy, strefy bezpieczne |
+| `src/lib/export.ts` | eksport MP4 1080×1920 |
