@@ -52,6 +52,8 @@ export interface Segment {
   shake?: boolean
   /** finał: obiekt wycięty z tła (model AI) skacze w rytm muzyki */
   cutout?: boolean
+  /** krótka wstawka-zbliżenie (akcent) */
+  insert?: boolean
 }
 
 export interface CaptionWord {
@@ -75,9 +77,9 @@ export interface Sfx {
   kind: SfxKind
 }
 
-export type StyleId = 'dynamiczna' | 'spokojna' | 'opowiesc' | 'kinowa' | 'beat'
+export type StyleId = 'dynamiczna' | 'spokojna' | 'opowiesc' | 'kinowa' | 'beat' | 'nocna'
 export type CaptionLook = 'karaoke' | 'klasyczne' | 'duze'
-export type FilterId = 'brak' | 'zywe' | 'cieple' | 'kinowe' | 'czb' | 'grafit'
+export type FilterId = 'brak' | 'zywe' | 'cieple' | 'kinowe' | 'czb' | 'grafit' | 'noc'
 
 export interface Settings {
   style: StyleId

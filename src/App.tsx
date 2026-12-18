@@ -458,6 +458,13 @@ export default function App() {
                 </span>
               </label>
             )}
+            {style === 'nocna' && (
+              <p className="muted">
+                Nagrywaj po zmroku: same światła auta i latarka w telefonie, powoli przesuwana po detalach (logo, reflektory, klamki,
+                wnętrze). Jako pierwsze nagranie daj ujęcie, od którego ma się zaczynać i kończyć rolka (np. podejście do auta w
+                ciemności). Najlepiej pasuje spokojna, nostalgiczna muzyka.
+              </p>
+            )}
             {style === 'beat' && (
               <p className="muted">
                 Cięcia trafiają w uderzenia muzyki. Z własną muzyką aplikacja sama wykrywa tempo; najlepiej wrzuć kilka krótkich ujęć

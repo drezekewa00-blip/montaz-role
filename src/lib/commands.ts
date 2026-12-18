@@ -45,6 +45,7 @@ export function applyCommand(text: string, current: Settings): CommandResult {
   }
 
   const styles: [RegExp, StyleId][] = [
+    [/(^|\s)noc|ciemn|night/, 'nocna'],
     [/pod beat|w rytm|na beat|edit\b|beat/, 'beat'],
     [/dynami|szybk|energ|schnell|fast/, 'dynamiczna'],
     [/spokoj|wolniej|łagodn|ruhig|calm/, 'spokojna'],

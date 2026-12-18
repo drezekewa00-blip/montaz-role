@@ -1,4 +1,4 @@
-import { STYLES } from './styles'
+import { MUSIC_STYLES, STYLES } from './styles'
 import {
   segDuration,
   segmentStarts,
@@ -216,7 +216,7 @@ export interface BuildOptions {
 }
 
 export function buildEdit(sources: Source[], settings: Settings, opts: BuildOptions = {}): Edit {
-  if (settings.style === 'beat') return buildBeatEdit(sources, settings, opts)
+  if (settings.style === 'beat' || settings.style === 'nocna') return buildBeatEdit(sources, settings, opts)
   const style = STYLES[settings.style]
   const norm = loudnessNorm(sources)
   const order = new Map(sources.map((s, i) => [s.id, i]))
@@ -297,7 +297,9 @@ interface Shot {
  * otwarcie (ok. 1,4 s, poświata i błysk) → jedno ujęcie na każdy beat → finał na 4 beaty z wyciętym obiektem.
  */
 function buildBeatEdit(sources: Source[], settings: Settings, opts: BuildOptions): Edit {
-  const style = STYLES.beat
+  const style = STYLES[settings.style]
+  // „Nocny klimat”: ujęcia co 2–3 beaty, jedna krótka wstawka, koniec = początek (pętla)
+  const night = settings.style === 'nocna'
   const r = rng(settings.seed * 7919 + 17)
   const pool = opts.range ? sources.filter((s) => s.id === opts.range!.sourceId) : sources
   const T = settings.targetDuration
@@ -316,12 +318,37 @@ function buildBeatEdit(sources: Source[], settings: Settings, opts: BuildOptions
   if (introEnd < 1) introEnd = Math.min(3, beats.length - 1)
   const endIdx = Math.max(introEnd + 6, beats.findIndex((b) => b >= T - 0.05))
   const lastIdx = endIdx > 0 && endIdx < beats.length ? endIdx : beats.length - 1
-  const finaleBeats = settings.cutoutFinale === false ? 0 : Math.min(4, Math.max(2, Math.round(1.8 / period)))
+  const finaleBeats = night
+    ? Math.max(2, Math.round(1.6 / period))
+    : settings.cutoutFinale === false
+      ? 0
+      : Math.min(4, Math.max(2, Math.round(1.8 / period)))
   const bounds = [0, beats[introEnd]]
-  for (let i = introEnd + 1; i <= lastIdx - finaleBeats; i++) {
-    // przy bardzo szybkim tempie ujęcia co 2 beaty (min. ok. 0,3 s)
-    if (period < 0.3 && (i - introEnd) % 2 === 1) continue
-    bounds.push(beats[i])
+  const inserts = new Set<number>()
+  if (night) {
+    // długości ujęć w beatach z zakresu stylu; w połowie jedna 1-beatowa wstawka-zbliżenie
+    const [a, b] = style.cutBeats
+    const mid = (introEnd + lastIdx - finaleBeats) / 2
+    let i = introEnd
+    let insertDone = false
+    while (true) {
+      let step = a + Math.round(r() * (b - a))
+      if (!insertDone && i >= mid) {
+        step = 1
+        insertDone = true
+        inserts.add(bounds.length - 1)
+      }
+      if (i + step > lastIdx - finaleBeats) break
+      i += step
+      bounds.push(beats[i])
+    }
+    if (i < lastIdx - finaleBeats) bounds[bounds.length - 1] = beats[lastIdx - finaleBeats]
+  } else {
+    for (let i = introEnd + 1; i <= lastIdx - finaleBeats; i++) {
+      // przy bardzo szybkim tempie ujęcia co 2 beaty (min. ok. 0,3 s)
+      if (period < 0.3 && (i - introEnd) % 2 === 1) continue
+      bounds.push(beats[i])
+    }
   }
   if (finaleBeats) bounds.push(beats[lastIdx])
 
@@ -336,7 +363,7 @@ function buildBeatEdit(sources: Source[], settings: Settings, opts: BuildOptions
   const heroStart = clamp(lo(heroSrc) + 0.2, lo(heroSrc), Math.max(lo(heroSrc), hi(heroSrc) - introLen))
 
   // kandydaci na krótkie ujęcia: okna długości beatu w każdym nagraniu
-  const shotLen = period * 1.05
+  const shotLen = period * (night ? style.cutBeats[1] : 1) * 1.05
   const needed = bounds.length - 2 - (finaleBeats ? 1 : 0)
   // odstęp między ujęciami z jednego nagrania: duży, a gdy materiału mało, mniejszy (bez powtórek)
   const pick = (gap: number) => {
@@ -385,7 +412,7 @@ function buildBeatEdit(sources: Source[], settings: Settings, opts: BuildOptions
   const queues = order.map((id) => shots.filter((x) => x.sourceId === id))
   while (mixed.length < shots.length) {
     queues.sort((a, b) => b.length - a.length)
-    const q = queues.find((x) => x.length && x[0].sourceId !== mixed[mixed.length - 1]?.sourceId) ?? queues.find((x) => x.length)
+    const q = queues.find((x) => x.length && x[0].sourceId !== (mixed[mixed.length - 1]?.sourceId ?? heroSrc.id)) ?? queues.find((x) => x.length)
     if (!q) break
     mixed.push(q.shift()!)
   }
@@ -412,11 +439,19 @@ function buildBeatEdit(sources: Source[], settings: Settings, opts: BuildOptions
   }
   if (finaleBeats) {
     const len = bounds[bounds.length - 1] - bounds[bounds.length - 2]
-    // finał: ujęcie ogólne obiektu (tło się porusza, obiekt jest stopklatką wyciętą przez model)
-    const seg = mk(heroSrc, heroStart + introLen * 0.4, len)
-    seg.cutout = true
-    segments.push(seg)
+    if (night) {
+      // pętla: koniec to to samo miejsce co początek, więc rolka płynnie zaczyna się od nowa
+      segments.push(mk(heroSrc, heroStart, len))
+    } else {
+      // finał: ujęcie ogólne obiektu (tło się porusza, obiekt jest stopklatką wyciętą przez model)
+      const seg = mk(heroSrc, heroStart + introLen * 0.4, len)
+      seg.cutout = true
+      segments.push(seg)
+    }
   }
+  inserts.forEach((k) => {
+    if (segments[k]) segments[k].insert = true
+  })
 
   const edit: Edit = {
     id: uid('edit'),
@@ -470,6 +505,14 @@ export function applyEffects(edit: Edit) {
     seg.shake = false
     if (k === 0) return
     const amount = k === 2 ? 1.6 : 1
+    if (style.zoom === 'drift') {
+      // spokojny dryf kamery na zmianę w przód i w tył; wstawka to mocne zbliżenie
+      const z = 1 + 0.06 * amount
+      seg.zoomFrom = seg.insert ? 1.3 : i % 2 === 0 ? 1 : z
+      seg.zoomTo = seg.insert ? 1.38 : i % 2 === 0 ? z : 1
+      seg.glow = true
+      return
+    }
     if (style.zoom === 'push') {
       // każde ujęcie powoli „najeżdża”, otwarcie z poświatą i błyskiem, mocniejsze akcenty co 4 ujęcia
       seg.zoomFrom = i === 0 ? 1.0 : 1.02
@@ -605,7 +648,7 @@ export function buildViralClips(sources: Source[], settings: Settings, count = 4
     const len = m.end - m.start
     const e = buildEdit(
       sources,
-      { ...settings, targetDuration: settings.style === 'beat' ? Math.min(settings.targetDuration, len) : Math.min(30, len), hookFirst: false },
+      { ...settings, targetDuration: MUSIC_STYLES.includes(settings.style) ? Math.min(settings.targetDuration, len) : Math.min(30, len), hookFirst: false },
       { range: { sourceId: m.sourceId, start: m.start, end: m.end }, name: `Moment viralowy ${i + 1}`, beats },
     )
     return e
