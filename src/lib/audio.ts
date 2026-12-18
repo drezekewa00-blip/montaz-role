@@ -241,9 +241,13 @@ export async function renderMix(edit: Edit, sources: Source[], opts: MixOptions 
     const base = 0.55 * s.musicVolume
     const low = 0.16 * s.musicVolume
     duck.gain.setValueAtTime(0, 0)
-    duck.gain.linearRampToValueAtTime(base, 0.4)
+    // „Nocny klimat”: muzyka narasta przez pierwsze sekundy
+    if (s.style === 'nocna') {
+      duck.gain.linearRampToValueAtTime(base * 0.35, 0.3)
+      duck.gain.linearRampToValueAtTime(base, Math.min(4, dur * 0.3))
+    } else duck.gain.linearRampToValueAtTime(base, 0.4)
     const speech = s.sourceVolume > 0 ? edit.captions : []
-    let lastEnd = 0.4
+    let lastEnd = s.style === 'nocna' ? Math.min(4, dur * 0.3) : 0.4
     for (const c of speech) {
       if (c.start - lastEnd > 0.6) {
         duck.gain.setValueAtTime(base, Math.max(lastEnd + 0.3, 0.4))

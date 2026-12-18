@@ -12,7 +12,7 @@ export interface StylePreset {
   captionLook: CaptionLook
   /** prędkość ujęć bez mowy */
   brollSpeed: number
-  zoom: 'punch' | 'slow' | 'push' | 'none'
+  zoom: 'punch' | 'slow' | 'push' | 'drift' | 'none'
   flashes: boolean
   sfx: boolean
   musicMood: 'energia' | 'spokoj' | 'pop' | 'film'
@@ -94,7 +94,26 @@ export const STYLES: Record<StyleId, StylePreset> = {
     sfx: false,
     musicMood: 'energia',
   },
+  nocna: {
+    id: 'nocna',
+    label: 'Nocny klimat',
+    description:
+      'Nocne ujęcia detali (światła, logo, wnętrze), spokojne cięcia co 2–3 uderzenia, głęboka czerń, chłodny kolor, narastająca muzyka i zapętlony koniec. Tylko muzyka.',
+    cutBeats: [2, 3],
+    bpm: 90,
+    defaultDuration: 18,
+    filter: 'noc',
+    captionLook: 'klasyczne',
+    brollSpeed: 1,
+    zoom: 'drift',
+    flashes: false,
+    sfx: false,
+    musicMood: 'spokoj',
+  },
 }
+
+/** Style, w których słychać tylko muzykę i cięcia idą za jej rytmem. */
+export const MUSIC_STYLES: StyleId[] = ['beat', 'nocna']
 
 export const FILTERS: Record<FilterId, { label: string; css: string; tint?: string }> = {
   brak: { label: 'Naturalny', css: 'none' },
@@ -106,6 +125,11 @@ export const FILTERS: Record<FilterId, { label: string; css: string; tint?: stri
     label: 'Grafitowy (chłodny)',
     css: 'saturate(0.7) contrast(1.22) brightness(0.95)',
     tint: 'rgba(60,95,140,0.10)',
+  },
+  noc: {
+    label: 'Nocny (głęboka czerń)',
+    css: 'brightness(0.95) contrast(1.25) saturate(0.85)',
+    tint: 'rgba(40,70,170,0.28)',
   },
 }
 
@@ -122,7 +146,7 @@ export function defaultSettings(style: StyleId, language: Settings['language']):
     style,
     language,
     targetDuration: p.defaultDuration,
-    captionsOn: style !== 'beat',
+    captionsOn: !MUSIC_STYLES.includes(style),
     captionLook: p.captionLook,
     captionColor: '#ffffff',
     captionScale: 1,
@@ -130,7 +154,7 @@ export function defaultSettings(style: StyleId, language: Settings['language']):
     musicOn: true,
     musicVolume: 0.8,
     musicSeed: 1,
-    sourceVolume: style === 'beat' ? 0 : 1,
+    sourceVolume: MUSIC_STYLES.includes(style) ? 0 : 1,
     effects: 1,
     filter: p.filter,
     titleText: '',
@@ -162,11 +186,11 @@ export function switchStyle(s: Settings, id: StyleId) {
   const was = s.style
   s.style = id
   s.filter = STYLES[id].filter
-  if (id === 'beat') {
+  if (MUSIC_STYLES.includes(id)) {
     s.sourceVolume = 0
     s.captionsOn = false
-    s.cutoutFinale = true
-  } else if (was === 'beat') {
+    s.cutoutFinale = id === 'beat'
+  } else if (MUSIC_STYLES.includes(was)) {
     s.sourceVolume = 1
     s.captionsOn = true
   }

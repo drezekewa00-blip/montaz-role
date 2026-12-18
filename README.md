@@ -32,6 +32,17 @@ Edycja w stylu rolek samochodowych i produktowych:
 Najlepiej wrzucić kilka krótkich ujęć z różnych stron, a jako pierwsze nagranie ujęcie ogólne: z niego powstają otwarcie i finał.
 Poprawki słowami: „bez wycięcia”, „wytnij z tła”, „pod beat”, „grafitowy”.
 
+## Styl „Nocny klimat”
+
+Nocne rolki z detalami auta (lub innego obiektu) oświetlonymi tylko jego światłami i latarką z telefonu:
+
+- spokojne cięcia co 2–3 uderzenia muzyki, w połowie jedna krótka wstawka-zbliżenie jako akcent,
+- powolny dryf kamery (najazd i odjazd na zmianę), poświata świateł, głęboka czerń z niebieskim odcieniem (filtr „Nocny”),
+- tylko muzyka, która narasta przez pierwsze sekundy,
+- koniec to to samo ujęcie co początek, więc rolka zapętla się płynnie (dłuższy czas oglądania).
+
+Jako pierwsze nagranie daj ujęcie, od którego ma się zaczynać i kończyć rolka, np. podejście do auta w ciemności.
+
 ## Wymagania
 
 - Windows z aktualnym **Chrome** albo **Edge**.

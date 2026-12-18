@@ -48,7 +48,7 @@ const SCHEMA = {
     newMusic: nullable({ type: 'boolean', description: 'true = wygeneruj inny utwór.' }),
     sourceVolume: nullable({ type: 'number', description: 'Głośność dźwięku z nagrań, 0–1.5.' }),
     effects: nullable({ type: 'integer', description: '0 = bez efektów, 1 = normalnie, 2 = dużo.' }),
-    filter: nullable({ type: 'string', enum: ['brak', 'zywe', 'cieple', 'kinowe', 'czb', 'grafit'] }),
+    filter: nullable({ type: 'string', enum: ['brak', 'zywe', 'cieple', 'kinowe', 'czb', 'grafit', 'noc'] }),
     titleText: nullable({ type: 'string', description: 'Tytuł na początku rolki; pusty tekst usuwa tytuł.' }),
     newFragments: nullable({ type: 'boolean', description: 'true = wybierz inne fragmenty nagrań.' }),
     hookFirst: nullable({ type: 'boolean', description: 'true = najmocniejszy moment na sam początek.' }),
@@ -66,7 +66,7 @@ Zmieniaj tylko to, czego dotyczy prośba albo co wyraźnie pomoże osiągnąć o
 Dostępne style: ${Object.values(STYLES)
   .map((s) => `${s.id} (${s.description})`)
   .join('; ')}.
-Filtry: brak (naturalny), zywe, cieple, kinowe, czb (czarno-biały), grafit (chłodny, odbarwiony, mocny kontrast).
+Filtry: brak (naturalny), zywe, cieple, kinowe, czb (czarno-biały), grafit (chłodny, odbarwiony, mocny kontrast), noc (głęboka czerń, niebieski odcień, do nagrań nocnych).
 Napisy: karaoke (podświetlane słowo), klasyczne (na ciemnym tle), duze (1–2 słowa naraz).
 Jeśli prośba dotyczy treści (np. „zacznij od momentu, gdy mówię o kawie”), wypełnij mustInclude dosłownymi fragmentami z transkrypcji.
 Jeśli czegoś nie da się zrobić tymi ustawieniami, napisz to krótko w summary.`

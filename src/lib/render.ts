@@ -137,7 +137,7 @@ export function drawFrame(
       ctx.filter = filter.css
       ctx.drawImage(frame.image, g.dx, g.dy, g.dw, g.dh)
       ctx.filter = 'none'
-      if (seg.glow) drawGlow(ctx, frame, g, Math.max(0.25, 1 - progress * 0.8))
+      if (seg.glow) drawGlow(ctx, frame, g, s.style === 'nocna' ? 0.55 : Math.max(0.25, 1 - progress * 0.8))
     }
     ctx.restore()
     if (filter.tint) {
