@@ -211,9 +211,12 @@ function buildUnits(src: Source, settings: Settings, norm: Norm, range?: { start
 export interface BuildOptions {
   range?: { sourceId: string; start: number; end: number }
   name?: string
+  /** uderzenia muzyki (s od początku rolki); bez nich siatka z tempa stylu */
+  beats?: number[]
 }
 
 export function buildEdit(sources: Source[], settings: Settings, opts: BuildOptions = {}): Edit {
+  if (settings.style === 'beat') return buildBeatEdit(sources, settings, opts)
   const style = STYLES[settings.style]
   const norm = loudnessNorm(sources)
   const order = new Map(sources.map((s, i) => [s.id, i]))
@@ -281,6 +284,160 @@ export function buildEdit(sources: Source[], settings: Settings, opts: BuildOpti
   return decorate(edit, sources)
 }
 
+/* ---------- styl „Pod beat”: cięcie na każde uderzenie ---------- */
+
+interface Shot {
+  sourceId: string
+  start: number
+  score: number
+}
+
+/**
+ * Montaż jak w edycjach samochodowych / produktowych:
+ * otwarcie (ok. 1,4 s, poświata i błysk) → jedno ujęcie na każdy beat → finał na 4 beaty z wyciętym obiektem.
+ */
+function buildBeatEdit(sources: Source[], settings: Settings, opts: BuildOptions): Edit {
+  const style = STYLES.beat
+  const r = rng(settings.seed * 7919 + 17)
+  const pool = opts.range ? sources.filter((s) => s.id === opts.range!.sourceId) : sources
+  const T = settings.targetDuration
+  const fallback = 60 / style.bpm
+  let beats = (opts.beats?.length ? opts.beats : []).filter((b) => b >= 0)
+  if (beats.length < 4) {
+    beats = []
+    for (let t = 0; t < T + 4; t += fallback) beats.push(t)
+  }
+  if (beats[0] > 0.05) beats = [0, ...beats]
+  else beats[0] = 0
+  const period = median(beats.slice(1).map((b, i) => b - beats[i])) || fallback
+
+  // granice ujęć: otwarcie do pierwszego beatu po ~1,3 s, potem co beat, finał 4 beaty, koniec na beacie
+  let introEnd = beats.findIndex((b) => b >= Math.max(1.1, period * 2.6))
+  if (introEnd < 1) introEnd = Math.min(3, beats.length - 1)
+  const endIdx = Math.max(introEnd + 6, beats.findIndex((b) => b >= T - 0.05))
+  const lastIdx = endIdx > 0 && endIdx < beats.length ? endIdx : beats.length - 1
+  const finaleBeats = settings.cutoutFinale === false ? 0 : Math.min(4, Math.max(2, Math.round(1.8 / period)))
+  const bounds = [0, beats[introEnd]]
+  for (let i = introEnd + 1; i <= lastIdx - finaleBeats; i++) {
+    // przy bardzo szybkim tempie ujęcia co 2 beaty (min. ok. 0,3 s)
+    if (period < 0.3 && (i - introEnd) % 2 === 1) continue
+    bounds.push(beats[i])
+  }
+  if (finaleBeats) bounds.push(beats[lastIdx])
+
+  const lo = (s: Source) => (opts.range?.sourceId === s.id ? opts.range.start : 0)
+  const hi = (s: Source) => (opts.range?.sourceId === s.id ? opts.range.end : s.duration)
+  const motion = (s: Source, a: number, b: number) => (s.analysis ? meanRange(s.analysis.motion, 0.5, a, b) : 0.5)
+
+  // otwarcie i finał: najdłuższe, spokojne ujęcie ogólne (najlepiej z pierwszego nagrania)
+  const introLen = bounds[1]
+  const longest = [...pool].sort((a, b) => hi(b) - lo(b) - (hi(a) - lo(a)))[0]
+  const heroSrc = hi(pool[0]) - lo(pool[0]) >= introLen + 0.5 ? pool[0] : longest
+  const heroStart = clamp(lo(heroSrc) + 0.2, lo(heroSrc), Math.max(lo(heroSrc), hi(heroSrc) - introLen))
+
+  // kandydaci na krótkie ujęcia: okna długości beatu w każdym nagraniu
+  const shotLen = period * 1.05
+  const needed = bounds.length - 2 - (finaleBeats ? 1 : 0)
+  // odstęp między ujęciami z jednego nagrania: duży, a gdy materiału mało, mniejszy (bez powtórek)
+  const pick = (gap: number) => {
+    const per = new Map<string, Shot[]>()
+    for (const s of pool) {
+      const list: Shot[] = []
+      for (let t = lo(s) + 0.1; t + shotLen <= hi(s) - 0.05; t += 0.25) {
+        // pomiń fragment użyty w otwarciu
+        if (s === heroSrc && t < heroStart + introLen + 0.2 && t + shotLen > heroStart) continue
+        list.push({ sourceId: s.id, start: t, score: 0.6 * motion(s, t, t + shotLen) + 0.4 * r() })
+      }
+      list.sort((a, b) => b.score - a.score)
+      const taken: Shot[] = []
+      for (const c of list) {
+        if (taken.some((u) => Math.abs(u.start - c.start) < shotLen + gap)) continue
+        taken.push(c)
+      }
+      per.set(s.id, taken)
+    }
+    return per
+  }
+  let perSource = pick(0.6)
+  const count = (m: Map<string, Shot[]>) => [...m.values()].reduce((a, l) => a + l.length, 0)
+  if (count(perSource) < needed) perSource = pick(0.05)
+  // kolejność: na zmianę z różnych nagrań, żeby każde ujęcie było inne
+  const shots: Shot[] = []
+  const order = pool.map((s) => s.id)
+  for (let round = 0; shots.length < needed && round < 500; round++) {
+    let added = false
+    for (const id of order) {
+      const list = perSource.get(id)!
+      if (round < list.length) {
+        shots.push(list[round])
+        added = true
+        if (shots.length >= needed) break
+      }
+    }
+    if (!added) break
+  }
+  // za mało materiału: powtórz ujęcia z innym fragmentem
+  const have = shots.length
+  for (let k = 0; shots.length < needed && have > 0; k++) shots.push({ ...shots[k % have] })
+  shots.sort((a, b) => order.indexOf(a.sourceId) - order.indexOf(b.sourceId) || a.start - b.start)
+  // przeplatanie: ujęcia z jednego nagrania nie stoją obok siebie, jeśli można
+  const mixed: Shot[] = []
+  const queues = order.map((id) => shots.filter((x) => x.sourceId === id))
+  while (mixed.length < shots.length) {
+    queues.sort((a, b) => b.length - a.length)
+    const q = queues.find((x) => x.length && x[0].sourceId !== mixed[mixed.length - 1]?.sourceId) ?? queues.find((x) => x.length)
+    if (!q) break
+    mixed.push(q.shift()!)
+  }
+
+  const segments: Segment[] = []
+  const mk = (src: Source, start: number, len: number): Segment => {
+    const end = Math.min(hi(src), start + len)
+    return {
+      id: uid('seg'),
+      sourceId: src.id,
+      srcStart: Math.max(lo(src), end - len),
+      srcEnd: end,
+      speed: 1,
+      focusX: focusFor(src, start, end),
+      zoomFrom: 1,
+      zoomTo: 1,
+      flash: false,
+    }
+  }
+  segments.push(mk(heroSrc, heroStart, introLen))
+  for (let i = 0; i < mixed.length; i++) {
+    const src = pool.find((s) => s.id === mixed[i].sourceId)!
+    segments.push(mk(src, mixed[i].start, bounds[i + 2] - bounds[i + 1]))
+  }
+  if (finaleBeats) {
+    const len = bounds[bounds.length - 1] - bounds[bounds.length - 2]
+    // finał: ujęcie ogólne obiektu (tło się porusza, obiekt jest stopklatką wyciętą przez model)
+    const seg = mk(heroSrc, heroStart + introLen * 0.4, len)
+    seg.cutout = true
+    segments.push(seg)
+  }
+
+  const edit: Edit = {
+    id: uid('edit'),
+    name: opts.name ?? 'Główna rolka',
+    segments: segments.filter((s) => s.srcEnd - s.srcStart > 0.05),
+    captions: [],
+    sfx: [],
+    settings,
+    range: opts.range,
+    beats: beats.filter((b) => b <= bounds[bounds.length - 1] + 0.01),
+  }
+  applyEffects(edit)
+  return decorate(edit, sources)
+}
+
+function median(v: number[]) {
+  if (!v.length) return 0
+  const s = [...v].sort((a, b) => a - b)
+  return s[Math.floor(s.length / 2)]
+}
+
 /** Środek kadru: tam, gdzie w ujęciu dzieje się najwięcej (dla nagrań poziomych). */
 function focusFor(src: Source, start: number, end: number) {
   const an = src.analysis
@@ -304,12 +461,24 @@ export function applyEffects(edit: Edit) {
   const s = edit.settings
   const style = STYLES[s.style]
   const k = s.effects
+  const last = edit.segments.length - 1
   edit.segments.forEach((seg, i) => {
     seg.zoomFrom = 1
     seg.zoomTo = 1
     seg.flash = false
+    seg.glow = false
+    seg.shake = false
     if (k === 0) return
     const amount = k === 2 ? 1.6 : 1
+    if (style.zoom === 'push') {
+      // każde ujęcie powoli „najeżdża”, otwarcie z poświatą i błyskiem, mocniejsze akcenty co 4 ujęcia
+      seg.zoomFrom = i === 0 ? 1.0 : 1.02
+      seg.zoomTo = i === 0 ? 1 + 0.1 * amount : 1.02 + 0.06 * amount
+      seg.glow = i === 0 || (k === 2 && i % 4 === 0)
+      seg.flash = i === 1 || seg.cutout === true || (i > 0 && i % 4 === 1) || (k === 2 && i % 2 === 1)
+      seg.shake = seg.cutout === true || (k === 2 && i % 4 === 0 && i > 0) || (i === last && k === 2)
+      return
+    }
     if (style.zoom === 'punch') {
       const z = i % 2 === 1 ? 1 + 0.12 * amount : 1
       seg.zoomFrom = z
@@ -431,13 +600,13 @@ export function findViralMoments(sources: Source[], settings: Settings, count = 
   return picked
 }
 
-export function buildViralClips(sources: Source[], settings: Settings, count = 4): Edit[] {
+export function buildViralClips(sources: Source[], settings: Settings, count = 4, beats?: number[]): Edit[] {
   return findViralMoments(sources, settings, count).map((m, i) => {
     const len = m.end - m.start
     const e = buildEdit(
       sources,
-      { ...settings, targetDuration: Math.min(30, len), hookFirst: false },
-      { range: { sourceId: m.sourceId, start: m.start, end: m.end }, name: `Moment viralowy ${i + 1}` },
+      { ...settings, targetDuration: settings.style === 'beat' ? Math.min(settings.targetDuration, len) : Math.min(30, len), hookFirst: false },
+      { range: { sourceId: m.sourceId, start: m.start, end: m.end }, name: `Moment viralowy ${i + 1}`, beats },
     )
     return e
   })

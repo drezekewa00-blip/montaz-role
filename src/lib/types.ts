@@ -46,6 +46,12 @@ export interface Segment {
   zoomTo: number
   /** biały błysk na początku ujęcia */
   flash: boolean
+  /** poświata na jasnych miejscach (np. reflektory) */
+  glow?: boolean
+  /** drgania kadru na uderzeniach muzyki */
+  shake?: boolean
+  /** finał: obiekt wycięty z tła (model AI) skacze w rytm muzyki */
+  cutout?: boolean
 }
 
 export interface CaptionWord {
@@ -69,9 +75,9 @@ export interface Sfx {
   kind: SfxKind
 }
 
-export type StyleId = 'dynamiczna' | 'spokojna' | 'opowiesc' | 'kinowa'
+export type StyleId = 'dynamiczna' | 'spokojna' | 'opowiesc' | 'kinowa' | 'beat'
 export type CaptionLook = 'karaoke' | 'klasyczne' | 'duze'
-export type FilterId = 'brak' | 'zywe' | 'cieple' | 'kinowe' | 'czb'
+export type FilterId = 'brak' | 'zywe' | 'cieple' | 'kinowe' | 'czb' | 'grafit'
 
 export interface Settings {
   style: StyleId
@@ -94,6 +100,8 @@ export interface Settings {
   hookFirst: boolean
   /** fragmenty zdań, które muszą trafić do rolki (z asystenta AI) */
   mustInclude?: string[]
+  /** finał z obiektem wyciętym z tła (styl „Pod beat”) */
+  cutoutFinale?: boolean
 }
 
 export interface Edit {
@@ -106,6 +114,8 @@ export interface Edit {
   settings: Settings
   /** zakres źródła dla rolek z momentów viralowych */
   range?: { sourceId: string; start: number; end: number }
+  /** uderzenia muzyki w czasie gotowej rolki (s) */
+  beats?: number[]
 }
 
 export const segDuration = (s: Segment) => (s.srcEnd - s.srcStart) / s.speed

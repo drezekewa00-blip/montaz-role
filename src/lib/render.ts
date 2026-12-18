@@ -1,4 +1,5 @@
 import { combinedSafeZone, FILTERS, SAFE_ZONES } from './styles'
+import { getCutout, type Cutout } from './cutout'
 import { OUT_H, OUT_W, segDuration, type Edit } from './types'
 
 export type SafeZoneView = 'off' | 'instagram' | 'tiktok' | 'both'
@@ -26,8 +27,77 @@ export function locate(edit: Edit, t: number) {
 
 const ease = (x: number) => x * x * (3 - 2 * x)
 
+type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+type Geo = { dx: number; dy: number; dw: number; dh: number }
+
+/** Siła „uderzenia” 1 → 0 w ciągu ok. 0,15 s po każdym beacie. */
+export function beatPulse(edit: Edit, t: number) {
+  const b = edit.beats
+  if (!b?.length) return 0
+  let lo = 0
+  let hi = b.length - 1
+  if (t < b[0]) return 0
+  while (lo < hi) {
+    const m = (lo + hi + 1) >> 1
+    if (b[m] <= t) lo = m
+    else hi = m - 1
+  }
+  return Math.exp(-(t - b[lo]) / 0.09)
+}
+
+let glowCanvas: OffscreenCanvas | null = null
+
+/** Poświata: jasne miejsca (reflektory, odblaski) rozmyte i dodane na wierzch, liczone w 1/4 rozdzielczości. */
+function drawGlow(ctx: Ctx, frame: FrameSource, g: Geo, strength: number) {
+  const W = OUT_W / 4
+  const H = OUT_H / 4
+  glowCanvas ??= new OffscreenCanvas(W, H)
+  const gc = glowCanvas.getContext('2d')!
+  gc.globalCompositeOperation = 'copy'
+  gc.filter = 'brightness(0.7) contrast(4) saturate(0.5) blur(8px)'
+  gc.drawImage(frame.image, g.dx / 4, g.dy / 4, g.dw / 4, g.dh / 4)
+  gc.filter = 'none'
+  ctx.save()
+  ctx.globalCompositeOperation = 'screen'
+  ctx.globalAlpha = Math.min(0.85, strength)
+  ctx.drawImage(glowCanvas, 0, 0, OUT_W, OUT_H)
+  ctx.restore()
+}
+
+/**
+ * Finał: rozmyte, przyciemnione tło, a na nim obiekt wycięty z tła, który wjeżdża z rozmyciem ruchu
+ * i podskakuje na każdym uderzeniu muzyki, z białą poświatą wokół krawędzi.
+ */
+function drawCutoutScene(ctx: Ctx, frame: FrameSource, cut: Cutout, bg: Geo, fg: Geo, css: string, local: number, hit: number) {
+  ctx.filter = `${css === 'none' ? '' : css} blur(14px) brightness(0.55)`
+  ctx.drawImage(frame.image, bg.dx, bg.dy, bg.dw, bg.dh)
+  ctx.filter = 'none'
+  // środek obiektu: wokół niego skalujemy przy podskoku
+  const cx = fg.dx + (cut.box.x + cut.box.w / 2) * fg.dw
+  const cy = fg.dy + (cut.box.y + cut.box.h / 2) * fg.dh
+  const enter = Math.min(1, local / 0.22)
+  const slide = (1 - ease(enter)) * -OUT_W * 0.9
+  const s = 1.06 + 0.07 * hit
+  const lift = -36 * hit
+  const draw = (offset: number, alpha: number, glow: boolean) => {
+    ctx.save()
+    ctx.globalAlpha = alpha
+    ctx.translate(cx + slide + offset, cy + lift)
+    ctx.scale(s, s)
+    ctx.translate(-cx, -cy)
+    ctx.filter = glow
+      ? `${css === 'none' ? '' : css} drop-shadow(0 0 10px rgba(255,255,255,0.9)) drop-shadow(0 0 34px rgba(190,220,255,0.55))`
+      : css
+    ctx.drawImage(cut.canvas, fg.dx, fg.dy, fg.dw, fg.dh)
+    ctx.restore()
+  }
+  // smuga ruchu przy wjeździe
+  if (enter < 1) for (let k = 4; k >= 1; k--) draw(-k * 70 * (1 - enter), 0.18, false)
+  draw(0, 1, true)
+}
+
 export function drawFrame(
-  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  ctx: Ctx,
   edit: Edit,
   t: number,
   frame: FrameSource | null,
@@ -40,19 +110,48 @@ export function drawFrame(
   const loc = locate(edit, t)
   if (loc && frame && frame.width > 0) {
     const { seg, progress } = loc
+    const filter = FILTERS[s.filter]
     const zoom = seg.zoomFrom + (seg.zoomTo - seg.zoomFrom) * ease(progress)
     // wypełnij 9:16 (przytnij bok), środek kadru wg focusX
-    const scale = Math.max(OUT_W / frame.width, OUT_H / frame.height) * zoom
-    const dw = frame.width * scale
-    const dh = frame.height * scale
-    const dx = Math.min(0, Math.max(OUT_W - dw, OUT_W / 2 - seg.focusX * dw))
-    const dy = (OUT_H - dh) / 2
-    ctx.filter = FILTERS[s.filter].css
-    ctx.drawImage(frame.image, dx, dy, dw, dh)
-    ctx.filter = 'none'
-    // błysk na cięciu
-    if (seg.flash && loc.local < 0.18) {
-      ctx.fillStyle = `rgba(255,255,255,${0.75 * (1 - loc.local / 0.18)})`
+    const fit = (z: number) => {
+      const scale = Math.max(OUT_W / frame.width, OUT_H / frame.height) * z
+      const dw = frame.width * scale
+      const dh = frame.height * scale
+      return { dw, dh, dx: Math.min(0, Math.max(OUT_W - dw, OUT_W / 2 - seg.focusX * dw)), dy: (OUT_H - dh) / 2 }
+    }
+    const hit = beatPulse(edit, t)
+    ctx.save()
+    if (seg.shake && hit > 0.02) {
+      // drgania na uderzeniu, z lekkim powiększeniem, żeby nie było widać krawędzi
+      const a = 22 * hit
+      ctx.translate(OUT_W / 2 + Math.sin(t * 91) * a, OUT_H / 2 + Math.cos(t * 77) * a)
+      ctx.rotate(Math.sin(t * 53) * 0.012 * hit)
+      ctx.scale(1 + 0.05 * hit, 1 + 0.05 * hit)
+      ctx.translate(-OUT_W / 2, -OUT_H / 2)
+    }
+    const cut = seg.cutout ? getCutout(seg) : undefined
+    if (seg.cutout && cut) {
+      drawCutoutScene(ctx, frame, cut, fit(zoom * 1.08), fit(zoom), filter.css, loc.local, hit)
+    } else {
+      const g = fit(seg.cutout ? zoom * (1 + 0.06 * hit) : zoom)
+      ctx.filter = filter.css
+      ctx.drawImage(frame.image, g.dx, g.dy, g.dw, g.dh)
+      ctx.filter = 'none'
+      if (seg.glow) drawGlow(ctx, frame, g, Math.max(0.25, 1 - progress * 0.8))
+    }
+    ctx.restore()
+    if (filter.tint) {
+      ctx.globalCompositeOperation = 'soft-light'
+      ctx.fillStyle = filter.tint
+      ctx.fillRect(0, 0, OUT_W, OUT_H)
+      ctx.globalCompositeOperation = 'source-over'
+    }
+    // błysk na cięciu (w finale także na każdym uderzeniu)
+    const flashLen = 0.18
+    let fa = seg.flash && loc.local < flashLen ? 0.75 * (1 - loc.local / flashLen) : 0
+    if (seg.cutout && loc.local > 0.2) fa = Math.max(fa, 0.45 * hit * hit)
+    if (fa > 0) {
+      ctx.fillStyle = `rgba(255,255,255,${fa})`
       ctx.fillRect(0, 0, OUT_W, OUT_H)
     }
   }

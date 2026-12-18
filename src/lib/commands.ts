@@ -1,4 +1,4 @@
-import { STYLES } from './styles'
+import { STYLES, switchStyle } from './styles'
 import type { Settings, StyleId } from './types'
 
 export interface CommandResult {
@@ -45,6 +45,7 @@ export function applyCommand(text: string, current: Settings): CommandResult {
   }
 
   const styles: [RegExp, StyleId][] = [
+    [/pod beat|w rytm|na beat|edit\b|beat/, 'beat'],
     [/dynami|szybk|energ|schnell|fast/, 'dynamiczna'],
     [/spokoj|wolniej|łagodn|ruhig|calm/, 'spokojna'],
     [/vlog|opowie|gadan|mówion|story/, 'opowiesc'],
@@ -53,14 +54,22 @@ export function applyCommand(text: string, current: Settings): CommandResult {
   for (const [re, id] of styles) {
     if (re.test(t) && !/napis/.test(t.slice(t.search(re) - 12, t.search(re)))) {
       if (s.style !== id) {
-        const p = STYLES[id]
-        s.style = id
-        s.filter = p.filter
+        switchStyle(s, id)
         rebuild = true
       }
       ok.push(`styl ${STYLES[id].label.toLowerCase()}`)
       break
     }
+  }
+
+  if (has(t, /bez wyci/, /bez wycinan/, /no cutout/)) {
+    s.cutoutFinale = false
+    rebuild = true
+    ok.push('finał bez wycięcia')
+  } else if (has(t, /wytnij|wycięci|wycinan|z tła|cutout/)) {
+    s.cutoutFinale = true
+    rebuild = true
+    ok.push('finał z obiektem wyciętym z tła')
   }
 
   if (has(t, /bez napis/, /usuń napis/, /ohne untertitel/, /no captions|no subtitles/)) {
@@ -148,6 +157,7 @@ export function applyCommand(text: string, current: Settings): CommandResult {
   const filters: [RegExp, Settings['filter']][] = [
     [/czarno|czb|schwarz|black and white/, 'czb'],
     [/ciepł|warm/, 'cieple'],
+    [/grafit|chłodn|zimn|cool/, 'grafit'],
     [/żyw\S* kolor|nasycon|vivid/, 'zywe'],
     [/naturaln|bez filtr/, 'brak'],
   ]

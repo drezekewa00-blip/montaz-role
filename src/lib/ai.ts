@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { STYLES } from './styles'
+import { STYLES, switchStyle } from './styles'
 import type { Edit, Settings, Source } from './types'
 
 /* Opcjonalny asystent AI (Claude). Klucz API trzymamy wyłącznie w localStorage tej przeglądarki. */
@@ -48,7 +48,7 @@ const SCHEMA = {
     newMusic: nullable({ type: 'boolean', description: 'true = wygeneruj inny utwór.' }),
     sourceVolume: nullable({ type: 'number', description: 'Głośność dźwięku z nagrań, 0–1.5.' }),
     effects: nullable({ type: 'integer', description: '0 = bez efektów, 1 = normalnie, 2 = dużo.' }),
-    filter: nullable({ type: 'string', enum: ['brak', 'zywe', 'cieple', 'kinowe', 'czb'] }),
+    filter: nullable({ type: 'string', enum: ['brak', 'zywe', 'cieple', 'kinowe', 'czb', 'grafit'] }),
     titleText: nullable({ type: 'string', description: 'Tytuł na początku rolki; pusty tekst usuwa tytuł.' }),
     newFragments: nullable({ type: 'boolean', description: 'true = wybierz inne fragmenty nagrań.' }),
     hookFirst: nullable({ type: 'boolean', description: 'true = najmocniejszy moment na sam początek.' }),
@@ -66,7 +66,7 @@ Zmieniaj tylko to, czego dotyczy prośba albo co wyraźnie pomoże osiągnąć o
 Dostępne style: ${Object.values(STYLES)
   .map((s) => `${s.id} (${s.description})`)
   .join('; ')}.
-Filtry: brak (naturalny), zywe, cieple, kinowe, czb (czarno-biały).
+Filtry: brak (naturalny), zywe, cieple, kinowe, czb (czarno-biały), grafit (chłodny, odbarwiony, mocny kontrast).
 Napisy: karaoke (podświetlane słowo), klasyczne (na ciemnym tle), duze (1–2 słowa naraz).
 Jeśli prośba dotyczy treści (np. „zacznij od momentu, gdy mówię o kawie”), wypełnij mustInclude dosłownymi fragmentami z transkrypcji.
 Jeśli czegoś nie da się zrobić tymi ustawieniami, napisz to krótko w summary.`
@@ -143,8 +143,7 @@ export async function interpretWithAi(
   let rebuild = false
   const num = (v: unknown, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number(v)))
   if (typeof out.style === 'string' && out.style in STYLES && out.style !== s.style) {
-    s.style = out.style as Settings['style']
-    s.filter = STYLES[s.style].filter
+    switchStyle(s, out.style as Settings['style'])
     rebuild = true
   }
   if (typeof out.targetDuration === 'number') {

@@ -12,7 +12,7 @@ export interface StylePreset {
   captionLook: CaptionLook
   /** prędkość ujęć bez mowy */
   brollSpeed: number
-  zoom: 'punch' | 'slow' | 'none'
+  zoom: 'punch' | 'slow' | 'push' | 'none'
   flashes: boolean
   sfx: boolean
   musicMood: 'energia' | 'spokoj' | 'pop' | 'film'
@@ -79,14 +79,34 @@ export const STYLES: Record<StyleId, StylePreset> = {
     sfx: true,
     musicMood: 'film',
   },
+  beat: {
+    id: 'beat',
+    label: 'Pod beat (edit)',
+    description: 'Cięcie na każde uderzenie muzyki, najazdy, błyski, poświata i finał z obiektem wyciętym z tła. Tylko muzyka.',
+    cutBeats: [1, 1],
+    bpm: 128,
+    defaultDuration: 12,
+    filter: 'grafit',
+    captionLook: 'duze',
+    brollSpeed: 1,
+    zoom: 'push',
+    flashes: true,
+    sfx: false,
+    musicMood: 'energia',
+  },
 }
 
-export const FILTERS: Record<FilterId, { label: string; css: string }> = {
+export const FILTERS: Record<FilterId, { label: string; css: string; tint?: string }> = {
   brak: { label: 'Naturalny', css: 'none' },
   zywe: { label: 'Żywe kolory', css: 'saturate(1.3) contrast(1.08)' },
   cieple: { label: 'Ciepły', css: 'sepia(0.18) saturate(1.1) brightness(1.03)' },
   kinowe: { label: 'Kinowy', css: 'contrast(1.18) saturate(0.82) sepia(0.12) brightness(0.97)' },
   czb: { label: 'Czarno-biały', css: 'grayscale(1) contrast(1.15)' },
+  grafit: {
+    label: 'Grafitowy (chłodny)',
+    css: 'saturate(0.7) contrast(1.22) brightness(0.95)',
+    tint: 'rgba(60,95,140,0.10)',
+  },
 }
 
 export const CAPTION_COLORS = [
@@ -102,7 +122,7 @@ export function defaultSettings(style: StyleId, language: Settings['language']):
     style,
     language,
     targetDuration: p.defaultDuration,
-    captionsOn: true,
+    captionsOn: style !== 'beat',
     captionLook: p.captionLook,
     captionColor: '#ffffff',
     captionScale: 1,
@@ -110,12 +130,13 @@ export function defaultSettings(style: StyleId, language: Settings['language']):
     musicOn: true,
     musicVolume: 0.8,
     musicSeed: 1,
-    sourceVolume: 1,
+    sourceVolume: style === 'beat' ? 0 : 1,
     effects: 1,
     filter: p.filter,
     titleText: '',
     seed: 1,
     hookFirst: style !== 'spokojna',
+    cutoutFinale: style === 'beat',
   }
 }
 
@@ -133,5 +154,20 @@ export function combinedSafeZone() {
     bottom: Math.max(a.bottom, b.bottom),
     left: Math.max(a.left, b.left),
     right: Math.max(a.right, b.right),
+  }
+}
+
+/** Zmiana stylu w gotowych ustawieniach (polecenia, asystent AI). */
+export function switchStyle(s: Settings, id: StyleId) {
+  const was = s.style
+  s.style = id
+  s.filter = STYLES[id].filter
+  if (id === 'beat') {
+    s.sourceVolume = 0
+    s.captionsOn = false
+    s.cutoutFinale = true
+  } else if (was === 'beat') {
+    s.sourceVolume = 1
+    s.captionsOn = true
   }
 }
