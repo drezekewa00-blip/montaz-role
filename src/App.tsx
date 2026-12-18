@@ -4,6 +4,8 @@ import { ManualTools } from './components/ManualTools'
 import { getApiKey, interpretWithAi, setApiKey } from './lib/ai'
 import { decodeMusicFile } from './lib/audio'
 import { applyEffects, buildEdit, buildViralClips, decorate } from './lib/autoedit'
+import { detectBeats, grid, loopBeats, toMono, type BeatInfo } from './lib/beats'
+import { prepareCutouts } from './lib/cutout'
 import { applyCommand } from './lib/commands'
 import { exportEdit } from './lib/export'
 import { computeMotion, computeRms, decodeMono16k, loadSource } from './lib/media'
@@ -63,7 +65,11 @@ export default function App() {
   const [showManual, setShowManual] = useState(false)
   const [apiKey, setKeyState] = useState(getApiKey)
   const [keyInput, setKeyInput] = useState('')
+  const [cutoutFinale, setCutoutFinale] = useState(true)
+  const [cutoutNote, setCutoutNote] = useState('')
   const transcribedLang = useRef(new Map<string, Lang>())
+  const musicBeats = useRef<BeatInfo | null>(null)
+  const [musicBpm, setMusicBpm] = useState(0)
   const abortRef = useRef<AbortController | null>(null)
 
   async function addFiles(files: FileList | File[]) {
@@ -82,7 +88,10 @@ export default function App() {
   async function pickMusic(f: File | undefined) {
     if (!f) return
     try {
-      setOwnMusic(await decodeMusicFile(f))
+      const buf = await decodeMusicFile(f)
+      musicBeats.current = detectBeats(toMono(buf), buf.sampleRate)
+      setMusicBpm(Math.round(musicBeats.current.bpm))
+      setOwnMusic(buf)
       setMusicName(f.name)
     } catch {
       setError(`Nie udało się odczytać muzyki z „${f.name}”. Spróbuj pliku MP3 albo WAV.`)
@@ -91,6 +100,40 @@ export default function App() {
 
   const setStep = (i: number, patch: Partial<Step>) =>
     setSteps((s) => s.map((x, k) => (k === i ? { ...x, ...patch } : x)))
+
+  /** Uderzenia muzyki w czasie rolki: wykryte w Twojej muzyce albo siatka muzyki wbudowanej. */
+  function beatsFor(settings: Settings) {
+    const len = Math.max(settings.targetDuration, 30) + 10
+    if (ownMusic && musicBeats.current && settings.musicOn) return loopBeats(musicBeats.current, ownMusic.duration, len)
+    return grid(STYLES[settings.style].bpm, len)
+  }
+
+  /** Wycina obiekt z tła dla finałów w stylu „Pod beat” (model AI w przeglądarce). */
+  async function runCutouts(list: Edit[], onStep?: (label: string, p: number) => void) {
+    if (!list.some((e) => e.segments.some((s) => s.cutout))) return
+    try {
+      const r = await prepareCutouts(list, sources, (p) => {
+        if (p.phase === 'download' && p.total)
+          onStep?.(
+            `Pobieram model wycinania obiektów (tylko za pierwszym razem): ${Math.round(p.loaded! / 1e6)} z ${Math.round(p.total / 1e6)} MB`,
+            (p.loaded! / p.total) * 0.7,
+          )
+        else if (p.phase === 'cut')
+          onStep?.(`Wycinam obiekt z tła${p.device ? ` (${p.device})` : ''}…`, p.count ? 0.7 + (0.3 * (p.done ?? 0)) / p.count : 0.75)
+      })
+      setCutoutNote(
+        r.count && r.found < r.count
+          ? 'W części finałów model nie znalazł wyraźnego obiektu, więc zamiast wycięcia jest pulsujące zbliżenie.'
+          : '',
+      )
+    } catch (e) {
+      console.error(e)
+      setCutoutNote(
+        `Nie udało się wyciąć obiektu z tła (${(e as Error).message}). Finał będzie pulsującym zbliżeniem. ` +
+          'Przy pierwszym użyciu potrzebny jest internet (pobieranie modelu).',
+      )
+    }
+  }
 
   /** Analiza nagrań: dźwięk, ruch i napisy (tylko to, czego jeszcze nie ma). */
   async function analyze(list: Source[], lang: Lang): Promise<Source[]> {
@@ -105,6 +148,7 @@ export default function App() {
       })
     }
     plan.push({ label: 'Montaż, muzyka i momenty viralowe', progress: 0, done: false })
+    if (style === 'beat' && cutoutFinale) plan.push({ label: 'Finał: wycinanie obiektu z tła (model AI)', progress: 0, done: false })
     setSteps(plan)
     for (let i = 0; i < list.length; i++) {
       let src = list[i]
@@ -190,6 +234,7 @@ export default function App() {
     setPhase('working')
     try {
       let settings: Settings = { ...defaultSettings(style, language), targetDuration: duration }
+      if (style === 'beat') settings.cutoutFinale = cutoutFinale
       // proste słowa kluczowe od razu (mogą zmienić język), asystent AI po transkrypcji
       if (idea.trim() && !apiKey) settings = applyCommand(idea, settings).settings
       const analyzed = await analyze(sources, settings.language)
@@ -198,9 +243,13 @@ export default function App() {
         settings = { ...r.settings, language: settings.language }
         setFixNote(r.note)
       }
-      const main = buildEdit(analyzed, settings)
-      const clips = viralCount > 0 ? buildViralClips(analyzed, { ...settings, hookFirst: false }, viralCount) : []
-      setSteps((s) => s.map((x) => ({ ...x, done: true, progress: 1 })))
+      const beats = beatsFor(settings)
+      const main = buildEdit(analyzed, settings, { beats })
+      const clips = viralCount > 0 ? buildViralClips(analyzed, { ...settings, hookFirst: false }, viralCount, beats) : []
+      setSteps((s) => s.map((x, i) => (i === s.length - 1 && x.label.startsWith('Finał') ? x : { ...x, done: true, progress: 1 })))
+      await runCutouts([main, ...clips], (label, progress) =>
+        setSteps((s) => s.map((x, i) => (i === s.length - 1 ? { ...x, label, progress } : x))),
+      )
       setEdits([main, ...clips])
       setActive(0)
       setPhase('review')
@@ -229,7 +278,7 @@ export default function App() {
       }
       let next: Edit
       if (res.rebuild) {
-        next = buildEdit(list, res.settings, { range: edit.range, name: edit.name })
+        next = buildEdit(list, res.settings, { range: edit.range, name: edit.name, beats: beatsFor(res.settings) })
         if (edit.range) next.settings = { ...next.settings, targetDuration: res.settings.targetDuration }
       } else {
         next = { ...edit, settings: res.settings, segments: edit.segments.map((s) => ({ ...s })) }
@@ -238,6 +287,7 @@ export default function App() {
       }
       setEdits((all) => all.map((e, i) => (i === active ? next : e)))
       setFix('')
+      if (res.rebuild) void runCutouts([next], (label) => setBusy(label)).finally(() => setBusy(''))
     } finally {
       setBusy('')
     }
@@ -251,6 +301,8 @@ export default function App() {
     const ctrl = new AbortController()
     abortRef.current = ctrl
     try {
+      setExporting({ p: 0, text: 'Przygotowuję…' })
+      await runCutouts(which.map((i) => edits[i]), (label, p) => setExporting({ p, text: label }))
       for (const i of which) {
         const e = edits[i]
         setExporting({ p: 0, text: `Eksportuję „${e.name}”…` })
@@ -388,7 +440,8 @@ export default function App() {
                 <input type="file" accept="audio/*" onChange={(e) => pickMusic(e.target.files?.[0])} />
                 {musicName && (
                   <span className="muted">
-                    {musicName}{' '}
+                    {musicName}
+                    {musicBpm > 0 && ` · ${musicBpm} BPM`}{' '}
                     <button className="link" onClick={() => (setOwnMusic(null), setMusicName(''))}>
                       użyj wbudowanej
                     </button>
@@ -396,6 +449,21 @@ export default function App() {
                 )}
               </label>
             </div>
+            {style === 'beat' && (
+              <label className="check">
+                <input type="checkbox" checked={cutoutFinale} onChange={(e) => setCutoutFinale(e.target.checked)} />
+                <span>
+                  Finał z obiektem wyciętym z tła (np. auto, produkt), który skacze w rytm muzyki. Robi to model AI w przeglądarce, za
+                  pierwszym razem pobiera ok. 100–200 MB. Najlepiej działa z kartą graficzną (Chrome, Edge).
+                </span>
+              </label>
+            )}
+            {style === 'beat' && (
+              <p className="muted">
+                Cięcia trafiają w uderzenia muzyki. Z własną muzyką aplikacja sama wykrywa tempo; najlepiej wrzuć kilka krótkich ujęć
+                z różnych stron, a jako pierwsze nagranie ujęcie ogólne (z niego powstaje otwarcie i finał).
+              </p>
+            )}
           </section>
 
           <section>
@@ -533,6 +601,7 @@ export default function App() {
                   ))}
                 </div>
                 {fixNote && <p className="hint">{fixNote}</p>}
+                {cutoutNote && edit.segments.some((x) => x.cutout) && <p className="hint">{cutoutNote}</p>}
               </div>
 
               <div className="card">

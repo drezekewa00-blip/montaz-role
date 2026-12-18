@@ -18,6 +18,20 @@ Wszystko dzieje się na Twoim komputerze: filmy nigdzie nie są wysyłane.
 5. Oglądasz podgląd ze strefami bezpiecznymi Instagrama i TikToka, klikasz **Akceptuję** albo wpisujesz poprawkę (np. „krótsza”, „większe napisy”, „inna muzyka”).
 6. Pobierasz MP4 1080×1920, 30 kl./s.
 
+## Styl „Pod beat (edit)”
+
+Edycja w stylu rolek samochodowych i produktowych:
+
+- jedno ujęcie na każde uderzenie muzyki; z własną muzyką aplikacja sama wykrywa tempo i uderzenia,
+- otwarcie z poświatą świateł i błyskiem, potem szybkie ujęcia detali z lekkim najazdem kamery,
+- chłodny, grafitowy kolor, błyski co kilka cięć,
+- finał: obiekt (auto, produkt, osoba) wycięty z tła modelem AI [BiRefNet lite](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX) (licencja MIT),
+  wjeżdża z rozmyciem ruchu i podskakuje w rytm muzyki. Model działa w przeglądarce (najszybciej z kartą graficzną przez WebGPU)
+  i pobiera się tylko za pierwszym razem. Bez internetu albo gdy model nie znajdzie obiektu, finał jest pulsującym zbliżeniem.
+
+Najlepiej wrzucić kilka krótkich ujęć z różnych stron, a jako pierwsze nagranie ujęcie ogólne: z niego powstają otwarcie i finał.
+Poprawki słowami: „bez wycięcia”, „wytnij z tła”, „pod beat”, „grafitowy”.
+
 ## Wymagania
 
 - Windows z aktualnym **Chrome** albo **Edge**.
@@ -38,6 +52,8 @@ Technologia: React + TypeScript + Vite, [Mediabunny](https://mediabunny.dev) (od
 | Plik | Co robi |
 | --- | --- |
 | `src/lib/media.ts` | wczytywanie nagrań, analiza dźwięku i ruchu |
+| `src/lib/beats.ts` | wykrywanie tempa i uderzeń w muzyce |
+| `src/lib/cutout.ts`, `src/lib/segment.worker.ts` | wycinanie obiektu z tła (BiRefNet lite w przeglądarce) |
 | `src/lib/transcribe*.ts` | napisy (Whisper w osobnym wątku) |
 | `src/lib/autoedit.ts` | automatyczny montaż i momenty viralowe |
 | `src/lib/commands.ts` | rozumienie poprawek wpisanych słowami |
